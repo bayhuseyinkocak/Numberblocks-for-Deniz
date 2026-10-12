@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#7ec8ff" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="NB Deniz" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/png" href="/icon-192.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <title>Numberblocks for Deniz</title>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game"></canvas>
+      <div id="ui">
+        <header id="top-bar">
+          <h1>Numberblocks for Deniz</h1>
+          <p class="subtitle">Sürükle ve birleştir</p>
+          <div id="hint" class="hint"></div>
+        </header>
+
+        <footer id="bottom-bar">
+          <div class="num-picker" aria-label="Sayı seç">
+            <button id="btn-minus" type="button" class="tool-btn step" aria-label="Azalt">−</button>
+            <label class="num-field">
+              <span class="num-label">Sayı</span>
+              <input
+                id="num-input"
+                type="number"
+                inputmode="numeric"
+                min="1"
+                max="120"
+                value="11"
+              />
+            </label>
+            <button id="btn-plus" type="button" class="tool-btn step" aria-label="Arttır">+</button>
+            <button id="btn-play" type="button" class="tool-btn primary">Oyna</button>
+          </div>
+
+          <div class="toolbar">
+            <div id="picker" class="picker" aria-label="Hızlı sayılar"></div>
+            <button id="btn-reset" type="button" class="tool-btn">Yeniden</button>
+            <button id="btn-mute" type="button" class="tool-btn" aria-pressed="false">Ses</button>
+          </div>
+        </footer>
+
+        <div id="win-overlay" class="win-overlay" hidden>
+          <div class="win-card">
+            <div class="win-emoji">🎉</div>
+            <h2 id="win-msg">Harika!</h2>
+            <p>Hepsini tek sayıda birleştirdin.</p>
+            <div class="win-actions">
+              <button id="btn-again" type="button" class="tool-btn primary">Tekrar oyna</button>
+              <button id="btn-next" type="button" class="tool-btn">Sonraki sayı</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

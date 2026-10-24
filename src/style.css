@@ -64,7 +64,7 @@ body {
 .hint {
   pointer-events: none;
   display: inline-block;
-  margin-top: 6px;
+  margin-top: 10px;
   padding: 5px 12px;
   border-radius: 999px;
   color: #fff;
@@ -73,46 +73,76 @@ body {
   max-width: min(92vw, 520px);
 }
 
-/* —— Oyun seçimi —— */
-.game-modes {
+/* —— Sol oyun rayı (gelecek oyunlar alt alta) —— */
+#game-rail {
   pointer-events: auto;
-  display: inline-flex;
-  gap: 6px;
-  margin-top: 8px;
-  padding: 5px;
-  background: rgba(255, 255, 255, 0.28);
-  border-radius: 999px;
+  position: absolute;
+  left: max(8px, env(safe-area-inset-left));
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  z-index: 6;
+}
+
+.rail-btn {
+  border: none;
+  width: 68px;
+  min-height: 72px;
+  padding: 8px 4px;
+  border-radius: 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  cursor: pointer;
+  color: #2c3e50;
+  background: rgba(255, 255, 255, 0.82);
+  box-shadow:
+    0 3px 0 rgba(0, 0, 0, 0.14),
+    0 8px 20px rgba(20, 50, 70, 0.12);
   backdrop-filter: blur(8px);
 }
 
-.mode-btn {
-  border: none;
-  min-height: 42px;
-  padding: 8px 18px;
-  border-radius: 999px;
-  font-size: 15px;
-  font-weight: 800;
+.rail-btn .rail-icon {
+  display: flex;
   color: #2c3e50;
-  background: rgba(255, 255, 255, 0.55);
-  cursor: pointer;
-  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.12);
 }
 
-.mode-btn.active {
+.rail-btn .rail-label {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  line-height: 1.15;
+  text-align: center;
+}
+
+.rail-btn.active {
   background: #2ecc71;
   color: #fff;
   box-shadow:
     0 3px 0 rgba(0, 0, 0, 0.16),
-    0 0 0 3px rgba(255, 255, 255, 0.55);
-  transform: translateY(-1px);
+    0 0 0 3px rgba(255, 255, 255, 0.55),
+    0 10px 24px rgba(46, 204, 113, 0.35);
+  transform: scale(1.04);
 }
 
-.mode-btn:active {
-  transform: translateY(2px);
+.rail-btn.active .rail-icon {
+  color: #fff;
 }
 
-.mode-btn[data-mode="split"].active {
+.rail-btn[data-mode="split"].active {
   background: #e67e22;
+  box-shadow:
+    0 3px 0 rgba(0, 0, 0, 0.16),
+    0 0 0 3px rgba(255, 255, 255, 0.55),
+    0 10px 24px rgba(230, 126, 34, 0.35);
+}
+
+.rail-btn:active {
+  transform: scale(0.96);
 }
 
 /* —— Alt: kontroller —— */
@@ -355,10 +385,20 @@ body {
     font-size: 22px;
   }
 
-  .mode-btn {
-    min-height: 38px;
-    padding: 6px 14px;
-    font-size: 13px;
+  .rail-btn {
+    width: 58px;
+    min-height: 62px;
+    border-radius: 14px;
+    padding: 6px 3px;
+  }
+
+  .rail-btn .rail-icon svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  .rail-btn .rail-label {
+    font-size: 9px;
   }
 
   #num-input {

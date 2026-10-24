@@ -5,7 +5,8 @@ Tablet / telefonda tarayıcıdan veya **Ana ekrana ekle** (PWA) ile oynanabilir.
 
 ## Oyunlar
 
-Üstteki **Birleştir / Ninja Böl** düğmeleriyle oyunu seç.
+Soldaki oyun rayından **Birleştir / Ninja Böl** düğmeleriyle oyunu seç.
+Gelecek oyunlar bu rayda alt alta sıralanır.
 
 ### 1. Birleştir
 1. Bir sayı seç (1–120).
@@ -22,7 +23,7 @@ Tablet / telefonda tarayıcıdan veya **Ana ekrana ekle** (PWA) ile oynanabilir.
    - `10 → 5 + 5`
    - `5 → 2 + 3` (tam bölünmediği için)
    - `2 → 1 + 1`
-4. `1` olan parçalar kısa bir süre sonra kaybolur; kalanlar ortaya toplanır.
+4. `1` olan parçalar sağdaki toplama şeridine kayar; kalanlar ortada, aralıklı durur.
 5. Hepsi 1 olduğunda konfeti + zafer ekranı.
 
 ## Çalıştırma

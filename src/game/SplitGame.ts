@@ -2,7 +2,7 @@
  * Ninja kesme / bölme oyunu (Mod 2).
  * Bir sayıya kesme hareketi yap → ikiye bölünür.
  * 20 → 10+10, 5 → 2+3, 2 → 1+1.
- * 1 olanlar bir süre sonra kaybolur; kalanlar ortaya toplanır.
+ * 1 olanlar sağdaki toplama bölgesine kayar; kalanlar ortada, aralıklı durur.
  * Hepsi 1 olunca zafer.
  */
 import {
@@ -18,7 +18,7 @@ import { sfx } from "../audio/Sfx";
 export interface SplitGameOptions {
   startNumber: number;
   onWin?: () => void;
-  /** done = biten 1'ler + ekrandaki 1'ler; total = başlangıç sayısı */
+  /** done = toplanan 1'ler + yoldaki 1'ler; total = başlangıç sayısı */
   onProgress?: (done: number, total: number) => void;
 }
 
@@ -26,12 +26,19 @@ interface Piece {
   id: number;
   block: GameCharacter;
   grabR: number;
-  vanishing: boolean;
+  /** 1 oldu ve sağa toplanıyor / toplandı */
+  collected: boolean;
+  collecting: boolean;
+  homeX: number;
+  homeY: number;
 }
 
 const MIN_GRAB_R = 52;
-/** parmak bunun kadar kayarsa “kesme” sayılır */
 const STROKE_CUT_AT = 8;
+/** sol oyun rayı için güvenli kenar */
+const RAIL_W = 84;
+/** sağdaki 1'ler toplama şeridi */
+const COLLECT_W = 96;
 
 /** n'yi ikiye böler: 20→10+10, 5→2+3 */
 export function splitNumber(n: number): [number, number] {
@@ -51,7 +58,6 @@ export class SplitGame extends Container {
   private pieces: Piece[] = [];
   private nextId = 1;
   private won = false;
-  private onesDone = 0;
   private viewW = 800;
   private viewH = 600;
 
@@ -84,6 +90,14 @@ export class SplitGame extends Container {
     this.hitArea = null;
   }
 
+  private get safeLeft(): number {
+    return RAIL_W;
+  }
+
+  private get safeRight(): number {
+    return this.viewW - COLLECT_W * 0.55;
+  }
+
   private get safeTop(): number {
     return 168;
   }
@@ -92,8 +106,30 @@ export class SplitGame extends Container {
     return this.viewH - 100;
   }
 
-  private get safeCenterY(): number {
-    return (this.safeTop + this.safeBottom) / 2;
+  /** aktif (1 olmayan) parçaların oyun alanı */
+  private playRect() {
+    const left = this.safeLeft + 12;
+    const right = this.safeRight - 12;
+    const top = this.safeTop;
+    const bottom = this.safeBottom;
+    return {
+      x: left,
+      y: top,
+      w: Math.max(80, right - left),
+      h: Math.max(80, bottom - top),
+    };
+  }
+
+  /** sağdaki 1'ler toplama alanı */
+  private collectRect() {
+    const w = COLLECT_W;
+    const left = this.viewW - w;
+    return {
+      x: left + 10,
+      y: this.safeTop + 28,
+      w: w - 20,
+      h: Math.max(80, this.safeBottom - this.safeTop - 28),
+    };
   }
 
   layout(width: number, height: number): void {
@@ -107,15 +143,14 @@ export class SplitGame extends Container {
     if (this.pieces.length === 0) {
       this.spawnStart(width, height);
     } else {
-      this.gatherToCenter(true);
+      this.layoutBoard(false);
     }
     this.bindStageEvents();
   }
 
   private spawnStart(width: number, height: number): void {
     this.pieces = [];
-    this.onesDone = 0;
-    const x = width / 2;
+    const x = (this.safeLeft + this.safeRight) / 2;
     const y = height * 0.52;
     this.addPiece(this.startNumber, x, y, width);
     this.emitProgress();
@@ -129,9 +164,12 @@ export class SplitGame extends Container {
     else if (value >= 10) base = width < 500 ? 16 : 20;
     else base = width < 500 ? 18 : 24;
 
-    // çok parça varsa biraz küçült — ekran dolmasın
-    const crowd = Math.max(0, this.pieces.length - 5) * 0.55;
+    const crowd = Math.max(0, this.activeCount() - 4) * 0.55;
     return Math.max(11, base - crowd);
+  }
+
+  private activeCount(): number {
+    return this.pieces.filter((p) => p.block.value > 1).length;
   }
 
   private addPiece(value: number, x: number, y: number, width: number): Piece {
@@ -157,12 +195,15 @@ export class SplitGame extends Container {
       id: this.nextId++,
       block,
       grabR: Math.max(grabR, MIN_GRAB_R * 0.7),
-      vanishing: false,
+      collected: false,
+      collecting: false,
+      homeX: x,
+      homeY: y,
     };
     this.board.addChild(block);
     this.pieces.push(piece);
 
-    if (value === 1) this.scheduleVanish(piece);
+    if (value === 1) this.scheduleCollect(piece);
     return piece;
   }
 
@@ -189,9 +230,8 @@ export class SplitGame extends Container {
     this.armedIds.clear();
     this.trailPoints = [{ x: local.x, y: local.y, t: performance.now() }];
 
-    // parmağın altındaki parçayı “hazırla” — kaydırınca kesilsin
     for (const p of this.nearPieces(local.x, local.y)) {
-      if (p.block.value > 1) this.armedIds.add(p.id);
+      if (p.block.value > 1 && !p.collected) this.armedIds.add(p.id);
     }
     e.stopPropagation();
   }
@@ -209,7 +249,6 @@ export class SplitGame extends Container {
     if (this.trailPoints.length > 24) this.trailPoints.shift();
     this.drawTrail();
 
-    // parmağın başladığı yerdeki parça: yeterli kayma varsa kes
     if (this.strokeLen >= STROKE_CUT_AT && this.armedIds.size > 0) {
       const dirX = local.x - this.startX;
       const dirY = local.y - this.startY;
@@ -223,7 +262,6 @@ export class SplitGame extends Container {
       this.armedIds.clear();
     }
 
-    // çizgi üstünden geçen parçalar
     if (seg >= 2) {
       this.tryCutSegment(this.lastX, this.lastY, local.x, local.y);
     }
@@ -235,7 +273,6 @@ export class SplitGame extends Container {
   private onUp(): void {
     this.cutting = false;
 
-    // hâlâ kesilmemiş “hazır” parçalar varsa ve kaydırma yeterliyse kes
     if (this.strokeLen >= STROKE_CUT_AT && this.armedIds.size > 0) {
       const dirX = this.lastX - this.startX;
       const dirY = this.lastY - this.startY;
@@ -248,7 +285,6 @@ export class SplitGame extends Container {
       }
     }
 
-    // kaydırma çok kısaysa ipucu
     if (this.strokeLen < STROKE_CUT_AT && this.trailPoints.length > 0) {
       const p = this.trailPoints[0];
       const hit = this.pickPiece(p.x, p.y);
@@ -289,6 +325,7 @@ export class SplitGame extends Container {
   private nearPieces(px: number, py: number): Piece[] {
     const out: Piece[] = [];
     for (const p of this.pieces) {
+      if (p.block.value <= 1 || p.collected) continue;
       const d = Math.hypot(p.block.x - px, p.block.y - py);
       if (d <= this.cutReach(p)) out.push(p);
     }
@@ -296,7 +333,6 @@ export class SplitGame extends Container {
   }
 
   private cutReach(p: Piece): number {
-    // çocuk parmağı için cömert isabet alanı
     return Math.max(p.grabR, MIN_GRAB_R) + 48;
   }
 
@@ -304,6 +340,7 @@ export class SplitGame extends Container {
     let best: Piece | null = null;
     let bestDist = Infinity;
     for (const p of this.pieces) {
+      if (p.collected) continue;
       const d = Math.hypot(p.block.x - px, p.block.y - py);
       if (d < this.cutReach(p) && d < bestDist) {
         best = p;
@@ -313,11 +350,11 @@ export class SplitGame extends Container {
     return best;
   }
 
-  /** Kesme çizgisi parçaya değerse böl */
   private tryCutSegment(x1: number, y1: number, x2: number, y2: number): void {
     const candidates = [...this.pieces];
     for (const p of candidates) {
       if (this.cutThisStroke.has(p.id)) continue;
+      if (p.block.value <= 1 || p.collected) continue;
       const d = distToSegment(p.block.x, p.block.y, x1, y1, x2, y2);
       if (d <= this.cutReach(p)) {
         this.cutThisStroke.add(p.id);
@@ -346,20 +383,17 @@ export class SplitGame extends Container {
     piece.block.destroy({ children: true });
     this.pieces = this.pieces.filter((p) => p.id !== piece.id);
 
-    // kesme yönüne dik yerleşim
     let angle = Math.atan2(cutDy, cutDx) + Math.PI / 2;
     if (!Number.isFinite(angle)) angle = Math.PI / 2;
     const gap = Math.max(72, piece.grabR * 1.45);
-    const minX = 44;
-    const maxX = this.viewW - 44;
-    const ax = clamp(x + Math.cos(angle) * gap, minX, maxX);
-    const ay = clamp(y + Math.sin(angle) * gap, this.safeTop, this.safeBottom);
-    const bx = clamp(x - Math.cos(angle) * gap, minX, maxX);
-    const by = clamp(y - Math.sin(angle) * gap, this.safeTop, this.safeBottom);
+    const rect = this.playRect();
+    const ax = clamp(x + Math.cos(angle) * gap, rect.x, rect.x + rect.w);
+    const ay = clamp(y + Math.sin(angle) * gap, rect.y, rect.y + rect.h);
+    const bx = clamp(x - Math.cos(angle) * gap, rect.x, rect.x + rect.w);
+    const by = clamp(y - Math.sin(angle) * gap, rect.y, rect.y + rect.h);
 
     const pa = this.addPiece(a, ax, ay, this.viewW);
     const pb = this.addPiece(b, bx, by, this.viewW);
-    // aynı hamlede yeni doğanlar tekrar kesilmesin
     this.cutThisStroke.add(pa.id);
     this.cutThisStroke.add(pb.id);
     pa.block.scale.set(0.35);
@@ -367,89 +401,128 @@ export class SplitGame extends Container {
     this.animateBirth(pa.block);
     this.animateBirth(pb.block);
 
-    this.settleOverlap();
+    this.layoutBoard(true);
     this.emitProgress();
 
     if (this.pieces.length > 0 && this.pieces.every((p) => p.block.value === 1)) {
       this.won = true;
       for (const p of this.pieces) {
-        p.vanishing = false;
+        p.collecting = false;
         p.block.celebrate();
       }
       this.confetti(this.viewW, this.viewH);
       sfx.play("win");
       this.onWin?.();
-      return;
     }
-
-    // 1'ler addPiece içinde zaten zamanlanıyor
   }
 
-  /** 1 olan parça kısa bir kutlama sonra kaybolur */
-  private scheduleVanish(piece: Piece): void {
-    if (piece.vanishing || this.won) return;
-    piece.vanishing = true;
-    const delay = 520 + Math.random() * 280;
+  /** 1 olan parça kısa bir an sonra sağa kayıp toplanır */
+  private scheduleCollect(piece: Piece): void {
+    if (piece.collecting || piece.collected || this.won) return;
+    piece.collecting = true;
+    const delay = 420 + Math.random() * 220;
     window.setTimeout(() => {
       if (this.won) return;
       if (!this.pieces.some((p) => p.id === piece.id)) return;
-      this.vanishPiece(piece);
+      this.collectPiece(piece);
     }, delay);
   }
 
-  private vanishPiece(piece: Piece): void {
-    const start = performance.now();
-    const dur = 360;
-    const block = piece.block;
+  private collectPiece(piece: Piece): void {
+    piece.collected = true;
+    piece.collecting = false;
     sfx.play("drop");
-
-    const tick = () => {
-      if (!this.pieces.some((p) => p.id === piece.id)) return;
-      const t = Math.min(1, (performance.now() - start) / dur);
-      block.alpha = 1 - t * t;
-      block.scale.set(1 + t * 0.35);
-      block.y = block.y - (1 - t) * 1.4;
-      if (t < 1) {
-        requestAnimationFrame(tick);
-        return;
-      }
-      this.board.removeChild(block);
-      block.destroy({ children: true });
-      this.pieces = this.pieces.filter((p) => p.id !== piece.id);
-      this.onesDone += 1;
-      this.emitProgress();
-      // yer açıldı → kalanlar ortaya toplansın
-      this.gatherToCenter();
-    };
-    requestAnimationFrame(tick);
+    this.layoutBoard(true);
+    this.emitProgress();
   }
 
-  /** Parçaları merkeze doğru yumuşakça çek */
-  private gatherToCenter(instant = false): void {
-    if (this.pieces.length === 0) return;
-    const cx = this.viewW / 2;
-    const cy = this.safeCenterY;
-    const strength = instant ? 1 : 0.42;
+  /**
+   * Aktif parçalar orta alana, 1'ler sağ şeride yerleşir.
+   * Her parçaya yeterli hücre payı verilir — üst üste binmesin.
+   */
+  private layoutBoard(animated: boolean): void {
+    const active = this.pieces.filter((p) => p.block.value > 1);
+    const done = this.pieces.filter((p) => p.block.value === 1 || p.collected);
 
-    for (const p of this.pieces) {
-      const tx = clamp(p.block.x + (cx - p.block.x) * strength, 44, this.viewW - 44);
-      const ty = clamp(p.block.y + (cy - p.block.y) * strength, this.safeTop, this.safeBottom);
-      if (instant) {
+    // —— aktif parçalar: orta alan, ızgara ——
+    const rect = this.playRect();
+    const n = active.length;
+    if (n > 0) {
+      const maxR = Math.max(36, ...active.map((p) => p.grabR));
+      const gapX = maxR * 1.55;
+      const gapY = maxR * 1.45;
+      const cols = Math.max(1, Math.min(n, Math.floor(rect.w / gapX) || 1));
+      const rows = Math.ceil(n / cols);
+      const cellW = rect.w / cols;
+      const cellH = Math.min(rect.h / rows, gapY * 1.15);
+      const offsetY = (rect.h - cellH * rows) / 2;
+
+      active.forEach((p, i) => {
+        const col = i % cols;
+        const row = Math.floor(i / cols);
+        const tx = rect.x + cellW * (col + 0.5);
+        const ty = rect.y + offsetY + cellH * (row + 0.5);
+        this.place(p, tx, ty, animated);
+      });
+    }
+
+    // —— 1'ler: sağ şerit ——
+    this.layoutCollected(done, animated);
+
+    if (!animated) {
+      this.settleOverlap();
+    } else {
+      requestAnimationFrame(() => this.settleOverlap());
+    }
+  }
+
+  private layoutCollected(list: Piece[], animated: boolean): void {
+    if (list.length === 0) return;
+    const rect = this.collectRect();
+    const n = list.length;
+    // net aralıklı ızgara: 2 sütun (çoksa 3)
+    const cols = n <= 12 ? 2 : 3;
+    const rows = Math.ceil(n / cols);
+    const cellW = rect.w / cols;
+    const cellH = Math.min(rect.h / Math.max(rows, 1), 46);
+    // karakter hücreye sığsın, üst üste binmesin
+    const maxGrab = Math.max(28, ...list.map((p) => p.grabR));
+    const scale = Math.min(1, (Math.min(cellW, cellH) * 0.78) / maxGrab);
+
+    list.forEach((p, i) => {
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      const tx = rect.x + cellW * (col + 0.5);
+      const ty = rect.y + cellH * (row + 0.5);
+      const apply = () => {
+        p.block.scale.set(scale);
+        p.homeX = tx;
+        p.homeY = ty;
+      };
+      if (animated) this.animateTo(p, tx, ty, apply);
+      else {
         p.block.x = tx;
         p.block.setBaseY(ty);
-      } else {
-        this.animateTo(p, tx, ty);
+        apply();
       }
-    }
-    if (instant) this.settleOverlap();
-    else requestAnimationFrame(() => this.settleOverlap());
+    });
   }
 
-  private animateTo(piece: Piece, tx: number, ty: number): void {
+  private place(piece: Piece, tx: number, ty: number, animated: boolean): void {
+    piece.homeX = tx;
+    piece.homeY = ty;
+    if (animated) this.animateTo(piece, tx, ty);
+    else {
+      piece.block.x = tx;
+      piece.block.setBaseY(ty);
+    }
+  }
+
+  private animateTo(piece: Piece, tx: number, ty: number, onDone?: () => void): void {
     const sx = piece.block.x;
     const sy = piece.block.y;
     const start = performance.now();
-    const dur = 340;
+    const dur = 360;
     const tick = () => {
       if (!this.pieces.some((p) => p.id === piece.id)) return;
       const t = Math.min(1, (performance.now() - start) / dur);
@@ -457,33 +530,39 @@ export class SplitGame extends Container {
       piece.block.x = sx + (tx - sx) * e;
       piece.block.setBaseY(sy + (ty - sy) * e);
       if (t < 1) requestAnimationFrame(tick);
+      else onDone?.();
     };
     requestAnimationFrame(tick);
   }
 
   private settleOverlap(): void {
+    // sadece aktif parçalar; toplanan 1'ler kendi hücrelerinde kalsın
+    const active = this.pieces.filter((p) => p.block.value > 1);
     const width = this.viewW;
-    for (let pass = 0; pass < 5; pass++) {
-      for (let i = 0; i < this.pieces.length; i++) {
-        for (let j = i + 1; j < this.pieces.length; j++) {
-          const a = this.pieces[i];
-          const b = this.pieces[j];
+    for (let pass = 0; pass < 4; pass++) {
+      for (let i = 0; i < active.length; i++) {
+        for (let j = i + 1; j < active.length; j++) {
+          const a = active[i];
+          const b = active[j];
           const dx = a.block.x - b.block.x;
           const dy = a.block.y - b.block.y;
           const d = Math.hypot(dx, dy) || 0.01;
-          const need = (a.grabR + b.grabR) * 0.82;
+          // net mesafe: kenar kenara en az ~12px boşluk
+          const need = (a.grabR + b.grabR) * 0.95 + 10;
           if (d < need) {
-            const push = (need - d) * 0.52;
+            const push = (need - d) * 0.5;
             const ux = dx / d;
             const uy = dy / d;
-            a.block.x = clamp(a.block.x + ux * push, 40, width - 40);
-            a.block.setBaseY(clamp(a.block.y + uy * push, this.safeTop, this.safeBottom));
-            b.block.x = clamp(b.block.x - ux * push, 40, width - 40);
-            b.block.setBaseY(clamp(b.block.y - uy * push, this.safeTop, this.safeBottom));
+            const rect = this.playRect();
+            a.block.x = clamp(a.block.x + ux * push, rect.x, rect.x + rect.w);
+            a.block.setBaseY(clamp(a.block.y + uy * push, rect.y, rect.y + rect.h));
+            b.block.x = clamp(b.block.x - ux * push, rect.x, rect.x + rect.w);
+            b.block.setBaseY(clamp(b.block.y - uy * push, rect.y, rect.y + rect.h));
           }
         }
       }
     }
+    void width;
   }
 
   private animateBirth(block: GameCharacter): void {
@@ -575,14 +654,14 @@ export class SplitGame extends Container {
   }
 
   private emitProgress(): void {
-    const liveOnes = this.pieces.filter((p) => p.block.value === 1).length;
-    this.onProgress?.(this.onesDone + liveOnes, this.startNumber);
+    const done = this.pieces.filter((p) => p.block.value === 1).length;
+    this.onProgress?.(done, this.startNumber);
   }
 
   update(deltaMS: number, width: number, height: number): void {
     this.bg.update(deltaMS, width);
     for (const p of this.pieces) {
-      if (p.vanishing) continue;
+      if (p.collecting) continue;
       p.block.tick(deltaMS);
     }
     void height;
@@ -608,7 +687,6 @@ export class SplitGame extends Container {
   reset(width: number, height: number): void {
     this.won = false;
     this.cutting = false;
-    this.onesDone = 0;
     this.trail.clear();
     this.trailPoints = [];
     this.armedIds.clear();

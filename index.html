@@ -20,12 +20,33 @@
     <div id="app">
       <canvas id="game"></canvas>
       <div id="ui">
+        <nav id="game-rail" role="group" aria-label="Oyun seç">
+          <button type="button" class="rail-btn active" data-mode="merge" title="Birleştir">
+            <span class="rail-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="26" height="26" fill="none">
+                <rect x="3" y="8" width="7" height="8" rx="2" fill="currentColor" opacity="0.75"/>
+                <rect x="14" y="8" width="7" height="8" rx="2" fill="currentColor"/>
+                <path d="M10.5 12h3" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+                <path d="M12 10.2l1.6 1.8-1.6 1.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </span>
+            <span class="rail-label">Birleştir</span>
+          </button>
+          <button type="button" class="rail-btn" data-mode="split" title="Ninja Böl">
+            <span class="rail-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="26" height="26" fill="none">
+                <rect x="3.5" y="7" width="6.5" height="10" rx="2" fill="currentColor" opacity="0.75"/>
+                <rect x="14" y="7" width="6.5" height="10" rx="2" fill="currentColor"/>
+                <path d="M12 2.5v19" stroke="currentColor" stroke-width="2" stroke-linecap="round" opacity="0.9"/>
+                <path d="M9.5 5.5c1.2 1.2 1.2 2.4 0 3.6M14.5 5.5c-1.2 1.2-1.2 2.4 0 3.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+              </svg>
+            </span>
+            <span class="rail-label">Ninja Böl</span>
+          </button>
+        </nav>
+
         <header id="top-bar">
           <h1>Numberblocks for Deniz</h1>
-          <div class="game-modes" role="group" aria-label="Oyun seç">
-            <button type="button" class="mode-btn active" data-mode="merge">Birleştir</button>
-            <button type="button" class="mode-btn" data-mode="split">Ninja Böl</button>
-          </div>
           <p class="subtitle" id="subtitle">Sürükle ve birleştir</p>
           <div id="hint" class="hint"></div>
         </header>

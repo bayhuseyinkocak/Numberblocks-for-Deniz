@@ -97,7 +97,8 @@ export class MergeGame extends Container {
     this.pieces = [];
     const cols = width < 500 ? 2 : width < 800 ? 5 : 5;
     const rows = Math.ceil(this.count / cols);
-    const marginX = width * 0.08;
+    // sol oyun rayı (72px + pay) altında kalmasın
+    const marginX = Math.max(width * 0.08, 88);
     // üstte başlık, altta kontrol şeridi
     const marginTop = height * 0.16;
     const marginBottom = height * 0.28;

@@ -92,7 +92,7 @@ function clampN(n: number): number {
 function setMode(next: GameMode) {
   if (mode === next) return;
   mode = next;
-  document.querySelectorAll<HTMLButtonElement>(".mode-btn").forEach((btn) => {
+  document.querySelectorAll<HTMLButtonElement>(".rail-btn").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.mode === mode);
   });
   subtitleEl.textContent =
@@ -161,7 +161,7 @@ function startGame(n: number) {
       : `10 tane ${selected}’i birleştir → ${selected * 10} · prosedürel karakter`;
   } else {
     updateSplitHud(0, selected);
-    hintEl.textContent = `Üzerini kes → ikiye bölünür. 1 olanlar kaybolur!`;
+    hintEl.textContent = `Üzerini kes → ikiye bölünür. 1'ler sağda toplanır!`;
   }
 }
 
@@ -223,7 +223,7 @@ function buildPicker() {
 }
 
 function setupModeButtons() {
-  document.querySelectorAll<HTMLButtonElement>(".mode-btn").forEach((btn) => {
+  document.querySelectorAll<HTMLButtonElement>(".rail-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       const next = btn.dataset.mode as GameMode | undefined;
       if (next === "merge" || next === "split") setMode(next);

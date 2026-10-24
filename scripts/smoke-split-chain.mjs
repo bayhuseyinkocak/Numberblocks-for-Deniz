@@ -105,8 +105,8 @@ try {
     await sleep(450);
   };
 
-  // en büyük parçayı kes (bir üstünkörü: her adımda ilk >1 parçayı seç)
-  for (let step = 0; step < 12; step++) {
+  // en büyük parçayı kes; 1'leri dokunarak topla
+  for (let step = 0; step < 24; step++) {
     const snap = JSON.parse(
       await evalJs(`(() => {
         const g = window.__splitGame;
@@ -128,10 +128,23 @@ try {
       process.exit(0);
     }
 
-    const target = snap.positions.find((p) => p.value > 1);
+    const target =
+      snap.positions.find((p) => p.value > 1 && !p.collected) ||
+      snap.positions.find((p) => p.value === 1 && !p.collected);
     if (!target) {
       console.log("NO_TARGET", snap);
       break;
+    }
+
+    // 1 ise dokun (tap), değilse kes
+    if (target.value === 1) {
+      await mouse("mouseMoved", target.x, target.y, 0);
+      await sleep(30);
+      await mouse("mousePressed", target.x, target.y, 1);
+      await sleep(40);
+      await mouse("mouseReleased", target.x, target.y, 0);
+      await sleep(450);
+      continue;
     }
     // dikey kesme de dene — yön serbest
     if (step % 2 === 0) {
@@ -165,7 +178,7 @@ try {
     })()`),
   );
   console.log("FINAL", final);
-  const ok = !final.winHidden || final.values.every((v) => v === 1);
+  const ok = !final.winHidden;
   console.log(ok ? "CHAIN_OK" : "CHAIN_FAIL");
   ws.close();
   if (!ok) process.exitCode = 1;

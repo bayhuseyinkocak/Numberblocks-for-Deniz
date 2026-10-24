@@ -2,8 +2,9 @@
  * Ninja kesme / bölme oyunu (Mod 2).
  * Bir sayıya kesme hareketi yap → ikiye bölünür.
  * 20 → 10+10, 5 → 2+3, 2 → 1+1.
- * 1 olanlar sağdaki toplama bölgesine kayar; kalanlar ortada, aralıklı durur.
- * Hepsi 1 olunca zafer.
+ * 1 olanlar dokununca / kesilince sağdaki toplama şeridine gider.
+ * Şeritte 5 birlik → 5, 5+5 → 10 olur (öğretici birleşme).
+ * Hepsi toplanınca zafer.
  */
 import {
   Container,
@@ -18,7 +19,7 @@ import { sfx } from "../audio/Sfx";
 export interface SplitGameOptions {
   startNumber: number;
   onWin?: () => void;
-  /** done = toplanan 1'ler + yoldaki 1'ler; total = başlangıç sayısı */
+  /** done = gönderilen 1 sayısı; total = başlangıç sayısı */
   onProgress?: (done: number, total: number) => void;
 }
 
@@ -26,7 +27,6 @@ interface Piece {
   id: number;
   block: GameCharacter;
   grabR: number;
-  /** 1 oldu ve sağa toplanıyor / toplandı */
   collected: boolean;
   collecting: boolean;
   homeX: number;
@@ -35,10 +35,8 @@ interface Piece {
 
 const MIN_GRAB_R = 52;
 const STROKE_CUT_AT = 8;
-/** sol oyun rayı için güvenli kenar */
 const RAIL_W = 84;
-/** sağdaki 1'ler toplama şeridi */
-const COLLECT_W = 96;
+const COLLECT_W = 108;
 
 /** n'yi ikiye böler: 20→10+10, 5→2+3 */
 export function splitNumber(n: number): [number, number] {
@@ -58,6 +56,8 @@ export class SplitGame extends Container {
   private pieces: Piece[] = [];
   private nextId = 1;
   private won = false;
+  /** sağa gönderilen 1 sayısı (birleşmelerden bağımsız) */
+  private onesSent = 0;
   private viewW = 800;
   private viewH = 600;
 
@@ -106,7 +106,6 @@ export class SplitGame extends Container {
     return this.viewH - 100;
   }
 
-  /** aktif (1 olmayan) parçaların oyun alanı */
   private playRect() {
     const left = this.safeLeft + 12;
     const right = this.safeRight - 12;
@@ -120,15 +119,14 @@ export class SplitGame extends Container {
     };
   }
 
-  /** sağdaki 1'ler toplama alanı */
   private collectRect() {
     const w = COLLECT_W;
     const left = this.viewW - w;
     return {
       x: left + 10,
-      y: this.safeTop + 28,
+      y: this.safeTop + 12,
       w: w - 20,
-      h: Math.max(80, this.safeBottom - this.safeTop - 28),
+      h: Math.max(80, this.safeBottom - this.safeTop - 12),
     };
   }
 
@@ -150,6 +148,7 @@ export class SplitGame extends Container {
 
   private spawnStart(width: number, height: number): void {
     this.pieces = [];
+    this.onesSent = 0;
     const x = (this.safeLeft + this.safeRight) / 2;
     const y = height * 0.52;
     this.addPiece(this.startNumber, x, y, width);
@@ -164,12 +163,12 @@ export class SplitGame extends Container {
     else if (value >= 10) base = width < 500 ? 16 : 20;
     else base = width < 500 ? 18 : 24;
 
-    const crowd = Math.max(0, this.activeCount() - 4) * 0.55;
+    const crowd = Math.max(0, this.playPieceCount() - 4) * 0.55;
     return Math.max(11, base - crowd);
   }
 
-  private activeCount(): number {
-    return this.pieces.filter((p) => p.block.value > 1).length;
+  private playPieceCount(): number {
+    return this.pieces.filter((p) => !p.collected).length;
   }
 
   private addPiece(value: number, x: number, y: number, width: number): Piece {
@@ -202,8 +201,6 @@ export class SplitGame extends Container {
     };
     this.board.addChild(block);
     this.pieces.push(piece);
-
-    if (value === 1) this.scheduleCollect(piece);
     return piece;
   }
 
@@ -220,6 +217,15 @@ export class SplitGame extends Container {
     if (this.won) return;
     sfx.unlock();
     const local = e.getLocalPosition(this);
+
+    // 1'e dokun → hemen sağa gitsin
+    const hit1 = this.pickLooseOne(local.x, local.y);
+    if (hit1) {
+      e.stopPropagation();
+      this.collectPiece(hit1);
+      return;
+    }
+
     this.cutting = true;
     this.lastX = local.x;
     this.lastY = local.y;
@@ -230,8 +236,8 @@ export class SplitGame extends Container {
     this.armedIds.clear();
     this.trailPoints = [{ x: local.x, y: local.y, t: performance.now() }];
 
-    for (const p of this.nearPieces(local.x, local.y)) {
-      if (p.block.value > 1 && !p.collected) this.armedIds.add(p.id);
+    for (const p of this.nearCuttables(local.x, local.y)) {
+      this.armedIds.add(p.id);
     }
     e.stopPropagation();
   }
@@ -254,7 +260,7 @@ export class SplitGame extends Container {
       const dirY = local.y - this.startY;
       for (const id of this.armedIds) {
         const p = this.pieces.find((pp) => pp.id === id);
-        if (p && !this.cutThisStroke.has(id) && p.block.value > 1) {
+        if (p && !this.cutThisStroke.has(id) && !p.collected && p.block.value > 1) {
           this.cutThisStroke.add(id);
           this.cutPiece(p, dirX || dx, dirY || dy);
         }
@@ -278,7 +284,7 @@ export class SplitGame extends Container {
       const dirY = this.lastY - this.startY;
       for (const id of this.armedIds) {
         const p = this.pieces.find((pp) => pp.id === id);
-        if (p && !this.cutThisStroke.has(id) && p.block.value > 1) {
+        if (p && !this.cutThisStroke.has(id) && !p.collected && p.block.value > 1) {
           this.cutThisStroke.add(id);
           this.cutPiece(p, dirX || 1, dirY || 0);
         }
@@ -287,10 +293,15 @@ export class SplitGame extends Container {
 
     if (this.strokeLen < STROKE_CUT_AT && this.trailPoints.length > 0) {
       const p = this.trailPoints[0];
-      const hit = this.pickPiece(p.x, p.y);
-      if (hit && hit.block.value > 1) {
-        sfx.play("deny");
-        hintShake(hit.block);
+      const one = this.pickLooseOne(p.x, p.y);
+      if (one) {
+        this.collectPiece(one);
+      } else {
+        const hit = this.pickPiece(p.x, p.y);
+        if (hit && hit.block.value > 1) {
+          sfx.play("deny");
+          hintShake(hit.block);
+        }
       }
     }
     this.armedIds.clear();
@@ -322,10 +333,25 @@ export class SplitGame extends Container {
     this.trail.stroke({ width: 18, color: 0x9fd8ff, alpha: 0.32 });
   }
 
-  private nearPieces(px: number, py: number): Piece[] {
+  private pickLooseOne(px: number, py: number): Piece | null {
+    let best: Piece | null = null;
+    let bestDist = Infinity;
+    for (const p of this.pieces) {
+      if (p.collected || p.collecting) continue;
+      if (p.block.value !== 1) continue;
+      const d = Math.hypot(p.block.x - px, p.block.y - py);
+      if (d < this.cutReach(p) && d < bestDist) {
+        best = p;
+        bestDist = d;
+      }
+    }
+    return best;
+  }
+
+  private nearCuttables(px: number, py: number): Piece[] {
     const out: Piece[] = [];
     for (const p of this.pieces) {
-      if (p.block.value <= 1 || p.collected) continue;
+      if (p.block.value <= 1 || p.collected || p.collecting) continue;
       const d = Math.hypot(p.block.x - px, p.block.y - py);
       if (d <= this.cutReach(p)) out.push(p);
     }
@@ -353,11 +379,15 @@ export class SplitGame extends Container {
   private tryCutSegment(x1: number, y1: number, x2: number, y2: number): void {
     const candidates = [...this.pieces];
     for (const p of candidates) {
-      if (this.cutThisStroke.has(p.id)) continue;
-      if (p.block.value <= 1 || p.collected) continue;
+      if (this.cutThisStroke.has(p.id) || p.collected || p.collecting) continue;
       const d = distToSegment(p.block.x, p.block.y, x1, y1, x2, y2);
-      if (d <= this.cutReach(p)) {
-        this.cutThisStroke.add(p.id);
+      if (d > this.cutReach(p)) continue;
+
+      this.cutThisStroke.add(p.id);
+      if (p.block.value === 1) {
+        // kesme hareketi 1 üzerinden geçtiyse de sağa gönder
+        this.collectPiece(p);
+      } else if (p.block.value > 1) {
         this.cutPiece(p, x2 - x1, y2 - y1);
       }
     }
@@ -366,9 +396,7 @@ export class SplitGame extends Container {
   private cutPiece(piece: Piece, cutDx: number, cutDy: number): void {
     const value = piece.block.value;
     if (value <= 1) {
-      sfx.play("deny");
-      hintShake(piece.block);
-      this.burst(piece.block.x, piece.block.y, 6, 0xff6b8a);
+      this.collectPiece(piece);
       return;
     }
 
@@ -403,8 +431,89 @@ export class SplitGame extends Container {
 
     this.layoutBoard(true);
     this.emitProgress();
+    this.checkWin();
+  }
 
-    if (this.pieces.length > 0 && this.pieces.every((p) => p.block.value === 1)) {
+  /** 1'i sağ şeride gönder */
+  private collectPiece(piece: Piece): void {
+    if (piece.collected || piece.collecting || this.won) return;
+    piece.collecting = true;
+    sfx.play("drop");
+    this.burst(piece.block.x, piece.block.y, 8, 0xff6b8a);
+
+    // ufak bir zıplama sonra sağa kay
+    const start = performance.now();
+    const dur = 280;
+    const block = piece.block;
+    const tick = () => {
+      if (!this.pieces.some((p) => p.id === piece.id)) return;
+      const t = Math.min(1, (performance.now() - start) / dur);
+      block.scale.set(1 + Math.sin(t * Math.PI) * 0.2);
+      if (t < 1) {
+        requestAnimationFrame(tick);
+        return;
+      }
+      piece.collecting = false;
+      piece.collected = true;
+      if (piece.block.value === 1) this.onesSent += 1;
+      this.layoutBoard(true);
+      this.tryMergeCollected();
+      this.emitProgress();
+      this.checkWin();
+    };
+    requestAnimationFrame(tick);
+  }
+
+  /**
+   * Şeritte birleşmeler:
+   * 5 tane 1 → bir 5
+   * 5+5 → bir 10
+   */
+  private tryMergeCollected(): void {
+    // 5×1 → 5
+    for (;;) {
+      const ones = this.pieces.filter((p) => p.collected && p.block.value === 1);
+      if (ones.length < 5) break;
+      this.mergeCollected(ones.slice(0, 5), 5);
+    }
+    // 5+5 → 10
+    for (;;) {
+      const fives = this.pieces.filter((p) => p.collected && p.block.value === 5);
+      if (fives.length < 2) break;
+      this.mergeCollected(fives.slice(0, 2), 10);
+    }
+    this.layoutBoard(true);
+    this.emitProgress();
+    this.checkWin();
+  }
+
+  private mergeCollected(group: Piece[], newValue: number): void {
+    if (group.length === 0) return;
+    const x = group.reduce((s, p) => s + p.block.x, 0) / group.length;
+    const y = group.reduce((s, p) => s + p.block.y, 0) / group.length;
+
+    for (const p of group) {
+      this.board.removeChild(p.block);
+      p.block.destroy({ children: true });
+    }
+    this.pieces = this.pieces.filter((p) => !group.some((g) => g.id === p.id));
+
+    this.burst(x, y, newValue >= 10 ? 28 : 18, newValue >= 10 ? 0xffe566 : 0x2ecc71);
+    sfx.play(newValue >= 10 ? "mergeBig" : "merge");
+
+    const piece = this.addPiece(newValue, x, y, this.viewW);
+    piece.collected = true;
+    piece.block.scale.set(0.35);
+    this.animateBirth(piece.block);
+    this.layoutBoard(true);
+  }
+
+  private checkWin(): void {
+    if (this.won) return;
+    // sahne boş + her şey toplandı
+    const loose = this.pieces.filter((p) => !p.collected && !p.collecting);
+    if (this.pieces.length === 0) return;
+    if (loose.length === 0 && this.onesSent >= this.startNumber) {
       this.won = true;
       for (const p of this.pieces) {
         p.collecting = false;
@@ -416,35 +525,14 @@ export class SplitGame extends Container {
     }
   }
 
-  /** 1 olan parça kısa bir an sonra sağa kayıp toplanır */
-  private scheduleCollect(piece: Piece): void {
-    if (piece.collecting || piece.collected || this.won) return;
-    piece.collecting = true;
-    const delay = 420 + Math.random() * 220;
-    window.setTimeout(() => {
-      if (this.won) return;
-      if (!this.pieces.some((p) => p.id === piece.id)) return;
-      this.collectPiece(piece);
-    }, delay);
-  }
-
-  private collectPiece(piece: Piece): void {
-    piece.collected = true;
-    piece.collecting = false;
-    sfx.play("drop");
-    this.layoutBoard(true);
-    this.emitProgress();
-  }
-
   /**
-   * Aktif parçalar orta alana, 1'ler sağ şeride yerleşir.
-   * Her parçaya yeterli hücre payı verilir — üst üste binmesin.
+   * Aktif parçalar orta alana, toplananlar sağ şeride yerleşir.
+   * Hücre payı bırakılır — üst üste binmesin.
    */
   private layoutBoard(animated: boolean): void {
-    const active = this.pieces.filter((p) => p.block.value > 1);
-    const done = this.pieces.filter((p) => p.block.value === 1 || p.collected);
+    const active = this.pieces.filter((p) => !p.collected && !p.collecting);
+    const done = this.pieces.filter((p) => p.collected);
 
-    // —— aktif parçalar: orta alan, ızgara ——
     const rect = this.playRect();
     const n = active.length;
     if (n > 0) {
@@ -466,34 +554,30 @@ export class SplitGame extends Container {
       });
     }
 
-    // —— 1'ler: sağ şerit ——
     this.layoutCollected(done, animated);
 
-    if (!animated) {
-      this.settleOverlap();
-    } else {
-      requestAnimationFrame(() => this.settleOverlap());
-    }
+    if (!animated) this.settleOverlap();
+    else requestAnimationFrame(() => this.settleOverlap());
   }
 
   private layoutCollected(list: Piece[], animated: boolean): void {
     if (list.length === 0) return;
+    // büyük sayılar üstte / önde
+    const sorted = [...list].sort((a, b) => b.block.value - a.block.value);
     const rect = this.collectRect();
-    const n = list.length;
-    // net aralıklı ızgara: 2 sütun (çoksa 3)
-    const cols = n <= 12 ? 2 : 3;
+    const n = sorted.length;
+    const cols = n <= 8 ? 2 : 3;
     const rows = Math.ceil(n / cols);
     const cellW = rect.w / cols;
-    const cellH = Math.min(rect.h / Math.max(rows, 1), 46);
-    // karakter hücreye sığsın, üst üste binmesin
-    const maxGrab = Math.max(28, ...list.map((p) => p.grabR));
-    const scale = Math.min(1, (Math.min(cellW, cellH) * 0.78) / maxGrab);
+    const cellH = Math.min(rect.h / Math.max(rows, 1), 52);
 
-    list.forEach((p, i) => {
+    sorted.forEach((p, i) => {
       const col = i % cols;
       const row = Math.floor(i / cols);
       const tx = rect.x + cellW * (col + 0.5);
       const ty = rect.y + cellH * (row + 0.5);
+      const maxGrab = Math.max(28, p.grabR);
+      const scale = Math.min(1.05, (Math.min(cellW, cellH) * 0.8) / maxGrab);
       const apply = () => {
         p.block.scale.set(scale);
         p.homeX = tx;
@@ -536,9 +620,7 @@ export class SplitGame extends Container {
   }
 
   private settleOverlap(): void {
-    // sadece aktif parçalar; toplanan 1'ler kendi hücrelerinde kalsın
-    const active = this.pieces.filter((p) => p.block.value > 1);
-    const width = this.viewW;
+    const active = this.pieces.filter((p) => !p.collected && !p.collecting);
     for (let pass = 0; pass < 4; pass++) {
       for (let i = 0; i < active.length; i++) {
         for (let j = i + 1; j < active.length; j++) {
@@ -547,7 +629,6 @@ export class SplitGame extends Container {
           const dx = a.block.x - b.block.x;
           const dy = a.block.y - b.block.y;
           const d = Math.hypot(dx, dy) || 0.01;
-          // net mesafe: kenar kenara en az ~12px boşluk
           const need = (a.grabR + b.grabR) * 0.95 + 10;
           if (d < need) {
             const push = (need - d) * 0.5;
@@ -562,7 +643,6 @@ export class SplitGame extends Container {
         }
       }
     }
-    void width;
   }
 
   private animateBirth(block: GameCharacter): void {
@@ -654,8 +734,7 @@ export class SplitGame extends Container {
   }
 
   private emitProgress(): void {
-    const done = this.pieces.filter((p) => p.block.value === 1).length;
-    this.onProgress?.(done, this.startNumber);
+    this.onProgress?.(this.onesSent, this.startNumber);
   }
 
   update(deltaMS: number, width: number, height: number): void {
@@ -675,18 +754,26 @@ export class SplitGame extends Container {
     return this.pieces.map((p) => p.block.value);
   }
 
-  get piecePositions(): Array<{ id: number; x: number; y: number; value: number }> {
+  get piecePositions(): Array<{
+    id: number;
+    x: number;
+    y: number;
+    value: number;
+    collected: boolean;
+  }> {
     return this.pieces.map((p) => ({
       id: p.id,
       x: p.block.x,
       y: p.block.y,
       value: p.block.value,
+      collected: p.collected || p.collecting,
     }));
   }
 
   reset(width: number, height: number): void {
     this.won = false;
     this.cutting = false;
+    this.onesSent = 0;
     this.trail.clear();
     this.trailPoints = [];
     this.armedIds.clear();

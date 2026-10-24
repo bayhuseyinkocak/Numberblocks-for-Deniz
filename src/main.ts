@@ -161,7 +161,7 @@ function startGame(n: number) {
       : `10 tane ${selected}’i birleştir → ${selected * 10} · prosedürel karakter`;
   } else {
     updateSplitHud(0, selected);
-    hintEl.textContent = `Üzerini kes → ikiye bölünür. 1'ler sağda toplanır!`;
+    hintEl.textContent = `Kes → bölünür. 1'lere dokun → sağda 5 ve 10 olsun!`;
   }
 }
 
@@ -187,9 +187,9 @@ function showWin(target?: number) {
     if (desc) desc.textContent = "Hepsini tek sayıda birleştirdin.";
     hintEl.textContent = `Tebrikler! Hepsi birleşti → ${target ?? selected * 10}`;
   } else {
-    if (msg) msg.textContent = "Harika! Hepsi 1 oldu!";
-    if (desc) desc.textContent = "Bütün sayıları 1'lere böldün.";
-    hintEl.textContent = "Tebrikler! Hepsi 1 oldu!";
+    if (msg) msg.textContent = "Harika! Hepsini topladın!";
+    if (desc) desc.textContent = "1'leri böldün, sağda 5 ve 10 yaptın.";
+    hintEl.textContent = "Tebrikler! Hepsini topladın!";
   }
 }
 

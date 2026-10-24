@@ -23,8 +23,9 @@ Gelecek oyunlar bu rayda alt alta sıralanır.
    - `10 → 5 + 5`
    - `5 → 2 + 3` (tam bölünmediği için)
    - `2 → 1 + 1`
-4. `1` olan parçalar sağdaki toplama şeridine kayar; kalanlar ortada, aralıklı durur.
-5. Hepsi 1 olduğunda konfeti + zafer ekranı.
+4. `1` olanlara dokun (veya kes) → sağdaki toplama şeridine gider.
+5. Şeritte **5 tane 1 → 5**, **5 + 5 → 10** olur.
+6. Hepsi toplanınca konfeti + zafer ekranı.
 
 ## Çalıştırma
 

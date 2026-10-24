@@ -15,14 +15,14 @@ Tablet / telefonda tarayıcıdan veya **Ana ekrana ekle** (PWA) ile oynanabilir.
 5. `10N` olduğunda konfeti + zafer ekranı.
 
 ### 2. Ninja Böl
-1. Bir sayı seç (2–40).
+1. Bir sayı seç (2–60).
 2. Parmağınla parçanın üzerinden kesme hareketi yap.
 3. Sayı ikiye bölünür:
    - `20 → 10 + 10`
    - `10 → 5 + 5`
    - `5 → 2 + 3` (tam bölünmediği için)
    - `2 → 1 + 1`
-4. Hepsi `1` olana kadar kesmeye devam et.
+4. `1` olan parçalar kısa bir süre sonra kaybolur; kalanlar ortaya toplanır.
 5. Hepsi 1 olduğunda konfeti + zafer ekranı.
 
 ## Çalıştırma

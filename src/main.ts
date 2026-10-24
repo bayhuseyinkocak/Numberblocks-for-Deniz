@@ -28,7 +28,7 @@ const numInput = document.getElementById("num-input") as HTMLInputElement;
 const MIN_N = 1;
 const MAX_N = 120;
 const SPLIT_MIN = 2;
-const SPLIT_MAX = 40;
+const SPLIT_MAX = 60;
 /** Hızlı erişim çipleri */
 const QUICK = [1, 2, 5, 7, 10, 11, 12, 15, 20, 22, 50, 100];
 
@@ -160,8 +160,8 @@ function startGame(n: number) {
       ? `10 tane ${selected}’i birleştir → ${selected * 10}`
       : `10 tane ${selected}’i birleştir → ${selected * 10} · prosedürel karakter`;
   } else {
-    updateSplitHud(0, 1);
-    hintEl.textContent = `Üzerini kes → ikiye bölünür. Hepsi 1 olana kadar!`;
+    updateSplitHud(0, selected);
+    hintEl.textContent = `Üzerini kes → ikiye bölünür. 1 olanlar kaybolur!`;
   }
 }
 
@@ -171,9 +171,9 @@ function updateHud(left = 10) {
   hudProgress.text = `Kalan blok: ${left}`;
 }
 
-function updateSplitHud(ones = 0, total = 1) {
+function updateSplitHud(done = 0, total = 1) {
   hudTarget.text = `Hedef: hepsi 1 olsun`;
-  hudProgress.text = `1 olan: ${ones} / ${total}`;
+  hudProgress.text = `Biten: ${done} / ${total}`;
 }
 
 function showWin(target?: number) {

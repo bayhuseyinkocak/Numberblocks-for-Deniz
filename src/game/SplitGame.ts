@@ -36,7 +36,7 @@ interface Piece {
 const MIN_GRAB_R = 52;
 const STROKE_CUT_AT = 8;
 const RAIL_W = 84;
-const COLLECT_W = 108;
+const COLLECT_W = 150;
 
 /** n'yi ikiye böler: 20→10+10, 5→2+3 */
 export function splitNumber(n: number): [number, number] {
@@ -119,15 +119,27 @@ export class SplitGame extends Container {
     };
   }
 
+  /** sağ toplama alanı — "Biten" yazısının hemen üstü */
   private collectRect() {
     const w = COLLECT_W;
     const left = this.viewW - w;
+    const hudY = this.viewH * 0.72;
+    const bottom = hudY - 12;
+    const top = this.safeTop + 24;
     return {
-      x: left + 10,
-      y: this.safeTop + 12,
-      w: w - 20,
-      h: Math.max(80, this.safeBottom - this.safeTop - 12),
+      x: left + 4,
+      y: top,
+      w: w - 8,
+      h: Math.max(140, bottom - top),
     };
+  }
+
+  /** toplanan rakamın hedef yarıçapı — 1 küçük, 5 ve 10 belirgin büyük */
+  private collectTargetR(value: number): number {
+    if (value <= 1) return 20;
+    if (value <= 4) return 30;
+    if (value <= 9) return 52;
+    return 68;
   }
 
   layout(width: number, height: number): void {
@@ -503,8 +515,9 @@ export class SplitGame extends Container {
 
     const piece = this.addPiece(newValue, x, y, this.viewW);
     piece.collected = true;
+    const endScale = this.collectTargetR(newValue) / Math.max(16, piece.grabR);
     piece.block.scale.set(0.35);
-    this.animateBirth(piece.block);
+    this.animateBirth(piece.block, endScale);
     this.layoutBoard(true);
   }
 
@@ -562,34 +575,58 @@ export class SplitGame extends Container {
 
   private layoutCollected(list: Piece[], animated: boolean): void {
     if (list.length === 0) return;
-    // büyük sayılar üstte / önde
-    const sorted = [...list].sort((a, b) => b.block.value - a.block.value);
     const rect = this.collectRect();
-    const n = sorted.length;
-    const cols = n <= 8 ? 2 : 3;
-    const rows = Math.ceil(n / cols);
-    const cellW = rect.w / cols;
-    const cellH = Math.min(rect.h / Math.max(rows, 1), 52);
+    // büyükten küçüğe — en büyük (10, 5) "Biten"in hemen üstünde
+    const sorted = [...list].sort((a, b) => b.block.value - a.block.value || a.id - b.id);
 
-    sorted.forEach((p, i) => {
-      const col = i % cols;
-      const row = Math.floor(i / cols);
-      const tx = rect.x + cellW * (col + 0.5);
-      const ty = rect.y + cellH * (row + 0.5);
-      const maxGrab = Math.max(28, p.grabR);
-      const scale = Math.min(1.05, (Math.min(cellW, cellH) * 0.8) / maxGrab);
-      const apply = () => {
-        p.block.scale.set(scale);
-        p.homeX = tx;
-        p.homeY = ty;
-      };
-      if (animated) this.animateTo(p, tx, ty, apply);
-      else {
-        p.block.x = tx;
-        p.block.setBaseY(ty);
-        apply();
+    const cellOf = (p: Piece) => this.collectTargetR(p.block.value) * 1.95;
+
+    // satırlara böl
+    const rows: Piece[][] = [];
+    let row: Piece[] = [];
+    let rowW = 0;
+    for (const p of sorted) {
+      const cell = cellOf(p);
+      if (rowW + cell > rect.w && row.length > 0) {
+        rows.push(row);
+        row = [];
+        rowW = 0;
       }
-    });
+      row.push(p);
+      rowW += cell;
+    }
+    if (row.length) rows.push(row);
+
+    // alttan üste paketle: en büyük satır "Biten"in hemen üstünde
+    let cursorY = rect.y + rect.h;
+    for (const r of rows) {
+      const rowH = Math.max(...r.map((p) => cellOf(p))) * 0.92;
+      const centerY = cursorY - rowH * 0.5;
+      const width = r.reduce((s, p) => s + cellOf(p), 0);
+      let x = rect.x + Math.max(0, (rect.w - width) / 2);
+      for (const p of r) {
+        const cell = cellOf(p);
+        const targetR = this.collectTargetR(p.block.value);
+        const tx = x + cell / 2;
+        const ty = centerY;
+        // doğal boyutu targetR'e oturt — 5 ve 10 asla 1'den küçük kalmasın
+        const scale = targetR / Math.max(16, p.grabR);
+        const apply = () => {
+          p.block.scale.set(scale);
+          p.homeX = tx;
+          p.homeY = ty;
+        };
+        if (animated) this.animateTo(p, tx, ty, apply);
+        else {
+          p.block.x = tx;
+          p.block.setBaseY(ty);
+          apply();
+        }
+        x += cell;
+      }
+      cursorY -= rowH + 4;
+      if (cursorY < rect.y + 24) break;
+    }
   }
 
   private place(piece: Piece, tx: number, ty: number, animated: boolean): void {
@@ -645,18 +682,18 @@ export class SplitGame extends Container {
     }
   }
 
-  private animateBirth(block: GameCharacter): void {
+  private animateBirth(block: GameCharacter, endScale = 1): void {
     const start = performance.now();
     const dur = 360;
     const baseY = block.y;
     const tick = () => {
       const t = Math.min(1, (performance.now() - start) / dur);
-      const s = 0.35 + 0.8 * (1 - Math.pow(1 - t, 3)) + Math.sin(t * Math.PI) * 0.16;
-      block.scale.set(s);
+      const s = 0.35 + (endScale - 0.35) * (1 - Math.pow(1 - t, 3)) + Math.sin(t * Math.PI) * 0.16;
+      block.scale.set(Math.max(0.2, s));
       block.y = baseY + Math.sin(t * Math.PI) * -16;
       if (t < 1) requestAnimationFrame(tick);
       else {
-        block.scale.set(1);
+        block.scale.set(endScale);
         block.y = baseY;
       }
     };

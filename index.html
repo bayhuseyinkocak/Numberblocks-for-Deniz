@@ -22,7 +22,11 @@
       <div id="ui">
         <header id="top-bar">
           <h1>Numberblocks for Deniz</h1>
-          <p class="subtitle">Sürükle ve birleştir</p>
+          <div class="game-modes" role="group" aria-label="Oyun seç">
+            <button type="button" class="mode-btn active" data-mode="merge">Birleştir</button>
+            <button type="button" class="mode-btn" data-mode="split">Ninja Böl</button>
+          </div>
+          <p class="subtitle" id="subtitle">Sürükle ve birleştir</p>
           <div id="hint" class="hint"></div>
         </header>
 
@@ -55,7 +59,7 @@
           <div class="win-card">
             <div class="win-emoji">🎉</div>
             <h2 id="win-msg">Harika!</h2>
-            <p>Hepsini tek sayıda birleştirdin.</p>
+            <p id="win-desc">Hepsini tek sayıda birleştirdin.</p>
             <div class="win-actions">
               <button id="btn-again" type="button" class="tool-btn primary">Tekrar oyna</button>
               <button id="btn-next" type="button" class="tool-btn">Sonraki sayı</button>

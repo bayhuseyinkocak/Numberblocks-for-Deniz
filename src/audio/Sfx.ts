@@ -7,6 +7,8 @@ export type SfxName =
   | "drop"
   | "merge"
   | "mergeBig"
+  | "slice"
+  | "deny"
   | "win"
   | "ui";
 
@@ -58,6 +60,13 @@ class Sfx {
         break;
       case "mergeBig":
         this.pop(true);
+        break;
+      case "slice":
+        this.blip(920, 0.14, "sawtooth", 0.11, 180);
+        this.blip(1400, 0.08, "triangle", 0.08, 400);
+        break;
+      case "deny":
+        this.blip(170, 0.12, "square", 0.1, 110);
         break;
       case "win":
         this.fanfare();

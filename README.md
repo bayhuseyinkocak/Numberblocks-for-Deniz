@@ -3,13 +3,27 @@
 Deniz (9) için hazırlanmış, Numberblocks’tan esinlenilmiş bir çocuk matematik oyunu.
 Tablet / telefonda tarayıcıdan veya **Ana ekrana ekle** (PWA) ile oynanabilir.
 
-## Oyun
+## Oyunlar
 
+Üstteki **Birleştir / Ninja Böl** düğmeleriyle oyunu seç.
+
+### 1. Birleştir
 1. Bir sayı seç (1–120).
 2. Ekrana 10 kopya düşer.
 3. Bir parçayı diğerinin üstüne sürükle → birleşir (`N + N = 2N`).
 4. Zincirleme birleştirerek tek parça `10N` olana kadar devam et.
 5. `10N` olduğunda konfeti + zafer ekranı.
+
+### 2. Ninja Böl
+1. Bir sayı seç (2–40).
+2. Parmağınla parçanın üzerinden kesme hareketi yap.
+3. Sayı ikiye bölünür:
+   - `20 → 10 + 10`
+   - `10 → 5 + 5`
+   - `5 → 2 + 3` (tam bölünmediği için)
+   - `2 → 1 + 1`
+4. Hepsi `1` olana kadar kesmeye devam et.
+5. Hepsi 1 olduğunda konfeti + zafer ekranı.
 
 ## Çalıştırma
 
@@ -30,12 +44,13 @@ Tablet aynı Wi‑Fi’da olmalı. Tarayıcıdan aç → ⋮ → **Ana ekrana ek
 ## Yapı
 
 ```
-index.html                 # UI: başlık, alt kontroller, zafer katmanı
+index.html                 # UI: başlık, oyun seçici, alt kontroller, zafer katmanı
 src/
-  main.ts                  # boot, sayı seçici, HUD, win, SW kaydı
+  main.ts                  # boot, oyun modu, sayı seçici, HUD, win, SW kaydı
   characters/NumberBlock.ts        # prosedürel bloklar + yüz + sayı rozeti
   characters/CharacterFactory.ts   # hibrit: resim varsa resim, yoksa prosedürel
   game/MergeGame.ts        # sürükle-bırak, birleştirme, konfeti
+  game/SplitGame.ts        # ninja kesme, ikiye bölme, konfeti
   audio/Sfx.ts             # Web Audio sentez (dosyasız SFX)
   scenes/Background.ts     # Numberland gökyüzü / tepeler / bulutlar
 public/
@@ -44,6 +59,7 @@ public/
   sw.js                    # service worker
 numberblocks/              # kaynak görseller (webp + svg)
 scripts/smoke-merge.mjs    # CDP ile sürükle-birleş testi
+scripts/smoke-split.mjs    # CDP ile ninja bölme testi
 ```
 
 ## Komutlar

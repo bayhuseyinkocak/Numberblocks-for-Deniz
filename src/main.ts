@@ -1,29 +1,42 @@
 /**
- * Deniz Numberblocks — Faz 1+
- * Serbest sayı seç → 10 blok → sürükle-birleştir → N×10
+ * Deniz Numberblocks — Faz 2
+ * Oyun seç: Birleştirme (sürükle-birleştir) veya Ninja Bölme (kes → ikiye böl).
  */
 import "./style.css";
-import { Application, Text } from "pixi.js";
+import { Application, Text, Container } from "pixi.js";
 import { bodyColor } from "./characters/NumberBlock";
 import { MergeGame, createHudText } from "./game/MergeGame";
+import { SplitGame } from "./game/SplitGame";
 import { sfx } from "./audio/Sfx";
 import { preloadCharacters, hasImage } from "./characters/CharacterFactory";
+
+type GameMode = "merge" | "split";
+
+type ActiveGame = {
+  layout(width: number, height: number): void;
+  update(deltaMS: number, width: number, height: number): void;
+  destroy(options?: { children?: boolean }): void;
+} & Container;
 
 const canvas = document.getElementById("game") as HTMLCanvasElement;
 const pickerEl = document.getElementById("picker") as HTMLDivElement;
 const hintEl = document.getElementById("hint") as HTMLDivElement;
+const subtitleEl = document.getElementById("subtitle") as HTMLParagraphElement;
 const topBarEl = document.getElementById("top-bar") as HTMLElement;
 const numInput = document.getElementById("num-input") as HTMLInputElement;
 
 const MIN_N = 1;
 const MAX_N = 120;
+const SPLIT_MIN = 2;
+const SPLIT_MAX = 40;
 /** Hızlı erişim çipleri */
 const QUICK = [1, 2, 5, 7, 10, 11, 12, 15, 20, 22, 50, 100];
 
+let mode: GameMode = "merge";
 let selected = 11;
 
 const app = new Application();
-let game: MergeGame;
+let game: ActiveGame | null = null;
 let hudProgress: Text;
 let hudTarget: Text;
 
@@ -65,42 +78,91 @@ async function boot() {
   });
 
   window.addEventListener("resize", () => {
-    game.layout(app.screen.width, app.screen.height);
+    game?.layout(app.screen.width, app.screen.height);
   });
 }
 
 function clampN(n: number): number {
+  if (mode === "split") {
+    return Math.max(SPLIT_MIN, Math.min(SPLIT_MAX, Math.round(n)));
+  }
   return Math.max(MIN_N, Math.min(MAX_N, Math.round(n)));
+}
+
+function setMode(next: GameMode) {
+  if (mode === next) return;
+  mode = next;
+  document.querySelectorAll<HTMLButtonElement>(".mode-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.mode === mode);
+  });
+  subtitleEl.textContent =
+    mode === "merge" ? "Sürükle ve birleştir" : "Parmağınla kes, ikiye böl";
+
+  // mod değişince sayı aralığını düzelt
+  if (mode === "split" && selected < SPLIT_MIN) selected = 20;
+  if (mode === "split" && selected > SPLIT_MAX) selected = 20;
+  if (mode === "merge" && selected < MIN_N) selected = MIN_N;
+
+  sfx.unlock();
+  sfx.play("ui");
+  startGame(selected);
 }
 
 function startGame(n: number) {
   selected = clampN(n);
   numInput.value = String(selected);
+  if (mode === "split") {
+    numInput.min = String(SPLIT_MIN);
+    numInput.max = String(SPLIT_MAX);
+  } else {
+    numInput.min = String(MIN_N);
+    numInput.max = String(MAX_N);
+  }
   highlightChip(selected);
 
   if (game) {
     app.stage.removeChild(game);
     game.destroy({ children: true });
+    game = null;
   }
 
-  game = new MergeGame({
-    baseNumber: selected,
-    count: 10,
-    onProgress: (merged) => {
-      updateHud(10 - merged);
-    },
-    onWin: (target) => showWin(target),
-  });
+  if (mode === "merge") {
+    const merge = new MergeGame({
+      baseNumber: selected,
+      count: 10,
+      onProgress: (merged) => {
+        updateHud(10 - merged);
+      },
+      onWin: (target) => showWin(target),
+    });
+    game = merge;
+    (window as unknown as { __mergeGame?: MergeGame }).__mergeGame = merge;
+  } else {
+    const split = new SplitGame({
+      startNumber: selected,
+      onProgress: (ones, total) => {
+        updateSplitHud(ones, total);
+      },
+      onWin: () => showWin(),
+    });
+    game = split;
+    (window as unknown as { __splitGame?: SplitGame }).__splitGame = split;
+  }
+
   app.stage.addChild(game);
   game.layout(app.screen.width, app.screen.height);
-  (window as unknown as { __mergeGame?: MergeGame }).__mergeGame = game;
-
   app.stage.addChild(hudTarget, hudProgress);
   hideWin();
-  updateHud(10);
-  hintEl.textContent = hasImage(selected)
-    ? `10 tane ${selected}’i birleştir → ${selected * 10}`
-    : `10 tane ${selected}’i birleştir → ${selected * 10} · prosedürel karakter`;
+
+  if (mode === "merge") {
+    updateHud(10);
+    hintEl.textContent = hasImage(selected)
+      ? `10 tane ${selected}’i birleştir → ${selected * 10}`
+      : `10 tane ${selected}’i birleştir → ${selected * 10} · prosedürel karakter`;
+  } else {
+    updateSplitHud(0, 1);
+    hintEl.textContent = `Üzerini kes → ikiye bölünür. Hepsi 1 olana kadar!`;
+  }
 }
 
 function updateHud(left = 10) {
@@ -109,13 +171,26 @@ function updateHud(left = 10) {
   hudProgress.text = `Kalan blok: ${left}`;
 }
 
-function showWin(target: number) {
+function updateSplitHud(ones = 0, total = 1) {
+  hudTarget.text = `Hedef: hepsi 1 olsun`;
+  hudProgress.text = `1 olan: ${ones} / ${total}`;
+}
+
+function showWin(target?: number) {
   const overlay = document.getElementById("win-overlay");
   if (!overlay) return;
   overlay.hidden = false;
   const msg = document.getElementById("win-msg");
-  if (msg) msg.textContent = `Harika! ${target} oldu!`;
-  hintEl.textContent = `Tebrikler! Hepsi birleşti → ${target}`;
+  const desc = document.getElementById("win-desc");
+  if (mode === "merge") {
+    if (msg) msg.textContent = `Harika! ${target ?? selected * 10} oldu!`;
+    if (desc) desc.textContent = "Hepsini tek sayıda birleştirdin.";
+    hintEl.textContent = `Tebrikler! Hepsi birleşti → ${target ?? selected * 10}`;
+  } else {
+    if (msg) msg.textContent = "Harika! Hepsi 1 oldu!";
+    if (desc) desc.textContent = "Bütün sayıları 1'lere böldün.";
+    hintEl.textContent = "Tebrikler! Hepsi 1 oldu!";
+  }
 }
 
 function hideWin() {
@@ -145,6 +220,15 @@ function buildPicker() {
     pickerEl.appendChild(btn);
   }
   highlightChip(selected);
+}
+
+function setupModeButtons() {
+  document.querySelectorAll<HTMLButtonElement>(".mode-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const next = btn.dataset.mode as GameMode | undefined;
+      if (next === "merge" || next === "split") setMode(next);
+    });
+  });
 }
 
 function setupNumControls() {
@@ -192,7 +276,9 @@ function setupWinUi() {
   next.addEventListener("click", () => {
     sfx.play("ui");
     hideWin();
-    startGame(selected + 1 > MAX_N ? MIN_N : selected + 1);
+    const max = mode === "split" ? SPLIT_MAX : MAX_N;
+    const min = mode === "split" ? SPLIT_MIN : MIN_N;
+    startGame(selected + 1 > max ? min : selected + 1);
   });
   overlay.addEventListener("click", (e) => {
     if (e.target === overlay) hideWin();
@@ -226,6 +312,7 @@ function setupMute() {
 }
 
 buildPicker();
+setupModeButtons();
 setupNumControls();
 setupWinUi();
 setupReset();

@@ -4,6 +4,9 @@ node_modules/
 # Build output
 dist/
 
+# Knowledge graph (graphify update ile üretilir)
+graphify-out/
+
 # OS / editor
 .DS_Store
 *.log

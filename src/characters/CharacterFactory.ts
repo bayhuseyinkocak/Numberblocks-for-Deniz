@@ -31,23 +31,25 @@ export function hasImage(n: number): boolean {
 /**
  * public/characters/{n}.png dosyalarını yükler.
  * Dosya yoksa / 404 ise prosedürel fallback kullanılır.
+ * Sınırlı eşzamanlılık: 121 isteğin aynı anda patlaması
+ * (hepsi başarısız olabilir) yerine 8'li gruplar halinde.
  */
 export async function preloadCharacters(rangeMax = 120): Promise<Set<number>> {
-  const tasks: Promise<void>[] = [];
-  for (let n = 0; n <= rangeMax; n++) {
-    tasks.push(
-      Assets.load<Texture>(`/characters/${n}.png`)
-        .then((tex) => {
-          textures.set(n, tex);
-          available.add(n);
-          missing.delete(n);
-        })
-        .catch(() => {
-          missing.add(n);
-        }),
-    );
-  }
-  await Promise.all(tasks);
+  let next = 0;
+  const worker = async () => {
+    while (next <= rangeMax) {
+      const n = next++;
+      try {
+        const tex = await Assets.load<Texture>(`/characters/${n}.png`);
+        textures.set(n, tex);
+        available.add(n);
+        missing.delete(n);
+      } catch {
+        missing.add(n);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: 8 }, worker));
   return available;
 }
 

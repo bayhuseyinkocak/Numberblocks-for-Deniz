@@ -5,8 +5,7 @@ Tablet / telefonda tarayıcıdan veya **Ana ekrana ekle** (PWA) ile oynanabilir.
 
 ## Oyunlar
 
-Soldaki oyun rayından **Birleştir / Ninja Böl** düğmeleriyle oyunu seç.
-Gelecek oyunlar bu rayda alt alta sıralanır.
+Soldaki oyun rayından oyunu seç — 8 oyun:
 
 ### 1. Birleştir
 1. Bir sayı seç (1–120).
@@ -26,6 +25,40 @@ Gelecek oyunlar bu rayda alt alta sıralanır.
 4. `1` olanlara dokun (veya kes) → sağdaki toplama şeridine gider.
 5. Şeritte **5 tane 1 → 5**, **5 + 5 → 10** olur.
 6. Hepsi toplanınca konfeti + zafer ekranı.
+
+### 3. Sayı Bağı
+1. İşlem gösterilir: `? + ? = 15`
+2. Altta 5 sayı seçeneği vardır.
+3. Doğru **iki** sayıyı seç (ör. 7 ve 8).
+4. 10 soru — doğru sayısı skorlanır.
+
+### 4. Eksik Sayı
+1. İşlem gösterilir: `12 + ? = 20` (veya `? + 7 = 15`, `15 - ? = 9`)
+2. 5 seçenekten doğru rakamı seç.
+3. 10 soru — doğru sayısı skorlanır.
+
+### 5. Çarpım Arena
+1. Bir kök sayı seç (2–12), örn. 3.
+2. Karışık sayılar arasından **sadece 3'ün katlarını** seç: 3, 6, 9 … 30.
+3. Yanlış seçim kırmızı yanar.
+4. 10 katın hepsi bulununca zafer.
+
+### 6. Piramit
+1. En altta sayılar var (ör. 2, 3, 5, 4).
+2. Üstteki her kutu = altındaki iki komşunun toplamı.
+3. Alttaki çipleri boş kutulara yerleştir.
+4. Piramit tamamlanınca zafer.
+
+### 7. İki Daire
+1. İki daire ve hedefleri var (ör. 18 ve 27).
+2. Dışarıdaki sayıları sürükle-bırak ile dairelere koy.
+3. Her iki dairenin toplamı hedefe eşit olunca kazanırsın.
+
+### 8. Çarpım Tablosu
+1. Bir kök sayı seç (2–12), örn. 4.
+2. `4 × 1 = ?` … `4 × 10 = ?` satırları görünür.
+3. Sağdaki numberblock cevaplarını doğru satıra sürükle.
+4. Tablo dolunca zafer.
 
 ## Çalıştırma
 
@@ -53,6 +86,12 @@ src/
   characters/CharacterFactory.ts   # hibrit: resim varsa resim, yoksa prosedürel
   game/MergeGame.ts        # sürükle-bırak, birleştirme, konfeti
   game/SplitGame.ts        # ninja kesme, ikiye bölme, konfeti
+  game/QuizGame.ts         # Sayı Bağı + Eksik Sayı (10 tur quiz)
+  game/TimesArenaGame.ts   # çarpım katlarını seçmece
+  game/PyramidGame.ts      # piramit toplamları
+  game/TwoCirclesGame.ts   # iki daire sürükle-bırak
+  game/TimesTableGame.ts   # çarpım tablosu sürükle-bırak
+  game/ui.ts               # ortak chip / soru üretici / yardımcılar
   audio/Sfx.ts             # Web Audio sentez (dosyasız SFX)
   scenes/Background.ts     # Numberland gökyüzü / tepeler / bulutlar
 public/

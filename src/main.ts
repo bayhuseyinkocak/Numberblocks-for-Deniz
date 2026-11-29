@@ -1,16 +1,31 @@
 /**
- * Deniz Numberblocks — Faz 2
- * Oyun seç: Birleştirme (sürükle-birleştir) veya Ninja Bölme (kes → ikiye böl).
+ * Deniz Numberblocks — Faz 3
+ * 8 oyun: Birleştir, Ninja Böl, Sayı Bağı, Eksik Sayı,
+ * Çarpım Arena, Piramit, İki Daire, Çarpım Tablosu.
  */
 import "./style.css";
 import { Application, Text, Container } from "pixi.js";
 import { bodyColor } from "./characters/NumberBlock";
 import { MergeGame, createHudText } from "./game/MergeGame";
 import { SplitGame } from "./game/SplitGame";
+import { QuizGame } from "./game/QuizGame";
+import { TimesArenaGame } from "./game/TimesArenaGame";
+import { PyramidGame } from "./game/PyramidGame";
+import { TwoCirclesGame } from "./game/TwoCirclesGame";
+import { TimesTableGame } from "./game/TimesTableGame";
 import { sfx } from "./audio/Sfx";
 import { preloadCharacters, hasImage } from "./characters/CharacterFactory";
+import { initLock } from "./lock";
 
-type GameMode = "merge" | "split";
+type GameMode =
+  | "merge"
+  | "split"
+  | "bond"
+  | "missing"
+  | "times"
+  | "pyramid"
+  | "circles"
+  | "timesTable";
 
 type ActiveGame = {
   layout(width: number, height: number): void;
@@ -24,13 +39,114 @@ const hintEl = document.getElementById("hint") as HTMLDivElement;
 const subtitleEl = document.getElementById("subtitle") as HTMLParagraphElement;
 const topBarEl = document.getElementById("top-bar") as HTMLElement;
 const numInput = document.getElementById("num-input") as HTMLInputElement;
+const numPickerWrap = document.querySelector(".num-picker") as HTMLElement | null;
 
 const MIN_N = 1;
 const MAX_N = 120;
 const SPLIT_MIN = 2;
 const SPLIT_MAX = 60;
-/** Hızlı erişim çipleri */
+const TIMES_MIN = 2;
+const TIMES_MAX = 12;
 const QUICK = [1, 2, 5, 7, 10, 11, 12, 15, 20, 22, 50, 100];
+const TIMES_QUICK = [2, 3, 4, 5, 6, 7, 8, 9, 10];
+
+/** Mod başına UI / metin ayarları */
+const MODE_META: Record<
+  GameMode,
+  {
+    subtitle: string;
+    hint: string;
+    usesPicker: boolean;
+    pickerLabel: string;
+    min: number;
+    max: number;
+    quick: number[];
+    defaultN: number;
+  }
+> = {
+  merge: {
+    subtitle: "Sürükle ve birleştir",
+    hint: "",
+    usesPicker: true,
+    pickerLabel: "Sayı",
+    min: MIN_N,
+    max: MAX_N,
+    quick: QUICK,
+    defaultN: 11,
+  },
+  split: {
+    subtitle: "Parmağınla kes, ikiye böl",
+    hint: "Kes → bölünür. 1'lere dokun → sağda 5 ve 10 olsun!",
+    usesPicker: true,
+    pickerLabel: "Sayı",
+    min: SPLIT_MIN,
+    max: SPLIT_MAX,
+    quick: QUICK.filter((n) => n >= SPLIT_MIN && n <= SPLIT_MAX),
+    defaultN: 20,
+  },
+  bond: {
+    subtitle: "Doğru iki sayıyı seç",
+    hint: "? + ? = toplam · 5 seçenekten ikisini işaretle",
+    usesPicker: false,
+    pickerLabel: "Sayı",
+    min: 1,
+    max: 120,
+    quick: QUICK,
+    defaultN: 15,
+  },
+  missing: {
+    subtitle: "Eksik sayıyı bul",
+    hint: "12 + ? = 20 · doğru rakamı seç",
+    usesPicker: false,
+    pickerLabel: "Sayı",
+    min: 1,
+    max: 120,
+    quick: QUICK,
+    defaultN: 20,
+  },
+  times: {
+    subtitle: "Katları yakala",
+    hint: "Sadece N'nin katlarına dokun",
+    usesPicker: true,
+    pickerLabel: "Kök",
+    min: TIMES_MIN,
+    max: TIMES_MAX,
+    quick: TIMES_QUICK,
+    defaultN: 3,
+  },
+  pyramid: {
+    subtitle: "Altta sayılar, üstte toplamlar",
+    hint: "Üstteki kutu = alttaki ikisinin toplamı",
+    usesPicker: false,
+    pickerLabel: "Sayı",
+    min: 1,
+    max: 120,
+    quick: QUICK,
+    defaultN: 4,
+  },
+  circles: {
+    subtitle: "Sayıları dairelere sürükle",
+    hint: "İki dairenin toplamı hedefe ulaşsın",
+    usesPicker: false,
+    pickerLabel: "Sayı",
+    min: 1,
+    max: 120,
+    quick: QUICK,
+    defaultN: 18,
+  },
+  timesTable: {
+    subtitle: "Çarpım tablosunu doldur",
+    hint: "Cevapları doğru satıra sürükle",
+    usesPicker: true,
+    pickerLabel: "Kök",
+    min: TIMES_MIN,
+    max: TIMES_MAX,
+    quick: TIMES_QUICK,
+    defaultN: 4,
+  },
+};
+
+const ALL_MODES = Object.keys(MODE_META) as GameMode[];
 
 let mode: GameMode = "merge";
 let selected = 11;
@@ -69,9 +185,9 @@ async function boot() {
   app.ticker.add(() => {
     if (game) game.update(app.ticker.deltaMS, app.screen.width, app.screen.height);
     const w = app.screen.width;
-    // alt kontrol çubuğunun üstünde kalsın
     const barTop = Math.max(0, window.innerHeight * 0.72);
-    hudTarget.x = 16;
+    // sol oyun rayının (yaklaşık 72px) sağında kalsın
+    hudTarget.x = 88;
     hudTarget.y = barTop;
     hudProgress.x = w - 16;
     hudProgress.y = barTop;
@@ -83,10 +199,26 @@ async function boot() {
 }
 
 function clampN(n: number): number {
-  if (mode === "split") {
-    return Math.max(SPLIT_MIN, Math.min(SPLIT_MAX, Math.round(n)));
+  const meta = MODE_META[mode];
+  return Math.max(meta.min, Math.min(meta.max, Math.round(n)));
+}
+
+function applyModeUi(): void {
+  const meta = MODE_META[mode];
+  subtitleEl.textContent = meta.subtitle;
+  if (meta.usesPicker) {
+    numPickerWrap?.removeAttribute("hidden");
+    if (numPickerWrap) numPickerWrap.style.display = "";
+    numInput.min = String(meta.min);
+    numInput.max = String(meta.max);
+    const label = document.querySelector(".num-label");
+    if (label) label.textContent = meta.pickerLabel;
+    numInput.value = String(selected);
+    buildPicker();
+  } else {
+    if (numPickerWrap) numPickerWrap.style.display = "none";
+    pickerEl.innerHTML = "";
   }
-  return Math.max(MIN_N, Math.min(MAX_N, Math.round(n)));
 }
 
 function setMode(next: GameMode) {
@@ -95,30 +227,33 @@ function setMode(next: GameMode) {
   document.querySelectorAll<HTMLButtonElement>(".rail-btn").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.mode === mode);
   });
-  subtitleEl.textContent =
-    mode === "merge" ? "Sürükle ve birleştir" : "Parmağınla kes, ikiye böl";
 
-  // mod değişince sayı aralığını düzelt
-  if (mode === "split" && selected < SPLIT_MIN) selected = 20;
-  if (mode === "split" && selected > SPLIT_MAX) selected = 20;
-  if (mode === "merge" && selected < MIN_N) selected = MIN_N;
+  const meta = MODE_META[mode];
+  if (!meta.usesPicker) {
+    selected = meta.defaultN;
+  } else {
+    selected = clampN(meta.defaultN === selected ? selected : meta.defaultN);
+    // önceki seçim aralık dışındaysa varsayılana dön
+    if (selected < meta.min || selected > meta.max) selected = meta.defaultN;
+    // times / timesTable için makul varsayılan
+    if (mode === "times" || mode === "timesTable") {
+      if (selected < TIMES_MIN || selected > TIMES_MAX) selected = meta.defaultN;
+    }
+  }
 
   sfx.unlock();
   sfx.play("ui");
+  applyModeUi();
   startGame(selected);
 }
 
 function startGame(n: number) {
-  selected = clampN(n);
-  numInput.value = String(selected);
-  if (mode === "split") {
-    numInput.min = String(SPLIT_MIN);
-    numInput.max = String(SPLIT_MAX);
-  } else {
-    numInput.min = String(MIN_N);
-    numInput.max = String(MAX_N);
+  const meta = MODE_META[mode];
+  selected = meta.usesPicker ? clampN(n) : meta.defaultN;
+  if (meta.usesPicker) {
+    numInput.value = String(selected);
+    highlightChip(selected);
   }
-  highlightChip(selected);
 
   if (game) {
     app.stage.removeChild(game);
@@ -126,43 +261,132 @@ function startGame(n: number) {
     game = null;
   }
 
-  if (mode === "merge") {
-    const merge = new MergeGame({
-      baseNumber: selected,
-      count: 10,
-      onProgress: (merged) => {
-        updateHud(10 - merged);
-      },
-      onWin: (target) => showWin(target),
-    });
-    game = merge;
-    (window as unknown as { __mergeGame?: MergeGame }).__mergeGame = merge;
-  } else {
-    const split = new SplitGame({
-      startNumber: selected,
-      onProgress: (ones, total) => {
-        updateSplitHud(ones, total);
-      },
-      onWin: () => showWin(),
-    });
-    game = split;
-    (window as unknown as { __splitGame?: SplitGame }).__splitGame = split;
+  switch (mode) {
+    case "merge": {
+      const merge = new MergeGame({
+        baseNumber: selected,
+        count: 10,
+        onProgress: (merged) => updateHud(10 - merged),
+        onWin: (target) => showWin(`Harika! ${target} oldu!`, "Hepsini tek sayıda birleştirdin."),
+      });
+      game = merge;
+      updateHud(10);
+      hintEl.textContent = hasImage(selected)
+        ? `10 tane ${selected}’i birleştir → ${selected * 10}`
+        : `10 tane ${selected}’i birleştir → ${selected * 10} · prosedürel karakter`;
+      break;
+    }
+    case "split": {
+      const split = new SplitGame({
+        startNumber: selected,
+        onProgress: (ones, total) => updateSplitHud(ones, total),
+        onWin: () => showWin("Harika! Hepsini topladın!", "1'leri böldün, sağda 5 ve 10 yaptın."),
+      });
+      game = split;
+      updateSplitHud(0, selected);
+      hintEl.textContent = MODE_META.split.hint;
+      break;
+    }
+    case "bond": {
+      const quiz = new QuizGame({
+        kind: "bond",
+        rounds: 10,
+        onProgress: (correct, round, total) =>
+          updateQuizHud(correct, round, total),
+        onWin: (correct, total) =>
+          showWin(
+            `${total} sorudan ${correct} tanesini doğru bildin!`,
+            correct === total ? "Mükemmel! Numberblocks seninle gurur duyuyor." : "Tekrar dene, daha da iyi olacaksın.",
+          ),
+      });
+      game = quiz;
+      updateQuizHud(0, 1, 10);
+      hintEl.textContent = MODE_META.bond.hint;
+      break;
+    }
+    case "missing": {
+      const quiz = new QuizGame({
+        kind: "missing",
+        rounds: 10,
+        onProgress: (correct, round, total) => updateQuizHud(correct, round, total),
+        onWin: (correct, total) =>
+          showWin(
+            `${total} sorudan ${correct} tanesini doğru bildin!`,
+            correct === total ? "Süpersin! Eksik sayıyı hep buldun." : "Biraz daha pratik yapalım.",
+          ),
+      });
+      game = quiz;
+      updateQuizHud(0, 1, 10);
+      hintEl.textContent = MODE_META.missing.hint;
+      break;
+    }
+    case "times": {
+      const arena = new TimesArenaGame({
+        base: selected,
+        onProgress: (found, total) => {
+          hudTarget.text = `Hedef: ${selected}’in katları`;
+          hudProgress.text = `Bulunan: ${found} / ${total}`;
+        },
+        onWin: (base) =>
+          showWin(`Bravo! ${base}’in tüm katları`, `${base}×1 … ${base}×10 hepsi bulundu.`),
+      });
+      game = arena;
+      hudTarget.text = `Hedef: ${selected}’in katları`;
+      hudProgress.text = `Bulunan: 0 / 10`;
+      hintEl.textContent = MODE_META.times.hint;
+      break;
+    }
+    case "pyramid": {
+      const pyr = new PyramidGame({
+        baseCount: 4,
+        onProgress: (filled, total) => {
+          hudTarget.text = `Hedef: piramidi doldur`;
+          hudProgress.text = `Dolu: ${filled} / ${total}`;
+        },
+        onWin: () => showWin("Piramit tamamlandı!", "Tüm toplamlar doğru."),
+      });
+      game = pyr;
+      hudTarget.text = `Hedef: piramidi doldur`;
+      hudProgress.text = `Dolu: 0`;
+      hintEl.textContent = MODE_META.pyramid.hint;
+      break;
+    }
+    case "circles": {
+      const circ = new TwoCirclesGame({
+        onProgress: (l, r, t1, t2) => {
+          hudTarget.text = `Hedef: ${t1} ve ${t2}`;
+          hudProgress.text = `Şu an: ${l} · ${r}`;
+        },
+        onWin: (t1, t2) => showWin(`Harika! ${t1} ve ${t2}`, "İki daire de tam tuttu."),
+      });
+      game = circ;
+      hudTarget.text = `Hedef: iki daire`;
+      hudProgress.text = `Sürükle…`;
+      hintEl.textContent = MODE_META.circles.hint;
+      break;
+    }
+    case "timesTable": {
+      const tt = new TimesTableGame({
+        base: selected,
+        onProgress: (filled, total) => {
+          hudTarget.text = `Hedef: ${selected} çarpım tablosu`;
+          hudProgress.text = `Dolu: ${filled} / ${total}`;
+        },
+        onWin: (base) => showWin(`Bravo! ${base} çarpım tablosu`, "Tüm satırlar doğru."),
+      });
+      game = tt;
+      hudTarget.text = `Hedef: ${selected} çarpım tablosu`;
+      hudProgress.text = `Dolu: 0 / 10`;
+      hintEl.textContent = MODE_META.timesTable.hint;
+      break;
+    }
   }
 
+  if (!game) return;
   app.stage.addChild(game);
   game.layout(app.screen.width, app.screen.height);
   app.stage.addChild(hudTarget, hudProgress);
   hideWin();
-
-  if (mode === "merge") {
-    updateHud(10);
-    hintEl.textContent = hasImage(selected)
-      ? `10 tane ${selected}’i birleştir → ${selected * 10}`
-      : `10 tane ${selected}’i birleştir → ${selected * 10} · prosedürel karakter`;
-  } else {
-    updateSplitHud(0, selected);
-    hintEl.textContent = `Kes → bölünür. 1'lere dokun → sağda 5 ve 10 olsun!`;
-  }
 }
 
 function updateHud(left = 10) {
@@ -176,21 +400,20 @@ function updateSplitHud(done = 0, total = 1) {
   hudProgress.text = `Biten: ${done} / ${total}`;
 }
 
-function showWin(target?: number) {
+function updateQuizHud(correct = 0, round = 1, total = 10) {
+  hudTarget.text = `Doğru: ${correct}`;
+  hudProgress.text = `Soru: ${Math.min(round, total)} / ${total}`;
+}
+
+function showWin(msg: string, desc: string) {
   const overlay = document.getElementById("win-overlay");
   if (!overlay) return;
   overlay.hidden = false;
-  const msg = document.getElementById("win-msg");
-  const desc = document.getElementById("win-desc");
-  if (mode === "merge") {
-    if (msg) msg.textContent = `Harika! ${target ?? selected * 10} oldu!`;
-    if (desc) desc.textContent = "Hepsini tek sayıda birleştirdin.";
-    hintEl.textContent = `Tebrikler! Hepsi birleşti → ${target ?? selected * 10}`;
-  } else {
-    if (msg) msg.textContent = "Harika! Hepsini topladın!";
-    if (desc) desc.textContent = "1'leri böldün, sağda 5 ve 10 yaptın.";
-    hintEl.textContent = "Tebrikler! Hepsini topladın!";
-  }
+  const msgEl = document.getElementById("win-msg");
+  const descEl = document.getElementById("win-desc");
+  if (msgEl) msgEl.textContent = msg;
+  if (descEl) descEl.textContent = desc;
+  hintEl.textContent = msg;
 }
 
 function hideWin() {
@@ -205,8 +428,9 @@ function highlightChip(n: number) {
 }
 
 function buildPicker() {
+  const meta = MODE_META[mode];
   pickerEl.innerHTML = "";
-  for (const n of QUICK) {
+  for (const n of meta.quick) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "chip";
@@ -226,7 +450,7 @@ function setupModeButtons() {
   document.querySelectorAll<HTMLButtonElement>(".rail-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       const next = btn.dataset.mode as GameMode | undefined;
-      if (next === "merge" || next === "split") setMode(next);
+      if (next && ALL_MODES.includes(next)) setMode(next);
     });
   });
 }
@@ -276,9 +500,12 @@ function setupWinUi() {
   next.addEventListener("click", () => {
     sfx.play("ui");
     hideWin();
-    const max = mode === "split" ? SPLIT_MAX : MAX_N;
-    const min = mode === "split" ? SPLIT_MIN : MIN_N;
-    startGame(selected + 1 > max ? min : selected + 1);
+    const meta = MODE_META[mode];
+    if (!meta.usesPicker) {
+      startGame(selected);
+      return;
+    }
+    startGame(selected + 1 > meta.max ? meta.min : selected + 1);
   });
   overlay.addEventListener("click", (e) => {
     if (e.target === overlay) hideWin();
@@ -320,10 +547,16 @@ setupMute();
 void topBarEl;
 void boot();
 
+// Kilit ekranı: desen veya PIN ile açılış
+initLock(() => {
+  sfx.unlock();
+  sfx.play("ui");
+});
+
 // PWA: çevrimdışı için service worker
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js").catch(() => {
+    navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).catch(() => {
       /* yok say */
     });
   });

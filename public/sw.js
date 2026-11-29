@@ -1,18 +1,54 @@
 /* Numberblocks for Deniz — çevrimdışı önbellek */
-const CACHE = "nb-deniz-v1";
-const PRECACHE = ["/", "/index.html", "/manifest.webmanifest"];
+const CACHE = "nb-deniz-v3";
+const SHELL = ["/", "/index.html", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];
+const CHAR_COUNT = 121; // 0..120
+
+/* Karakter PNG'leri değişince CACHE sürümünü artırın. */
+
+async function warm(urls) {
+  const cache = await caches.open(CACHE);
+  await Promise.all(
+    urls.map((url) =>
+      fetch(url)
+        .then((res) => (res.ok ? cache.put(url, res) : undefined))
+        .catch(() => undefined),
+    ),
+  );
+}
+
+async function warmBuildAssets() {
+  // Hash'li derleme çıktılarının adları her build'de değişir;
+  // index.html'den okuyup önbelleğe alıyoruz.
+  try {
+    const res = await fetch("/index.html", { cache: "no-cache" });
+    const html = await res.text();
+    const urls = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]);
+    await warm([...new Set(urls)]);
+  } catch {
+    /* yoksay */
+  }
+}
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.addAll(PRECACHE)).then(() => self.skipWaiting()),
+    (async () => {
+      const cache = await caches.open(CACHE);
+      await cache.addAll(SHELL);
+      await Promise.all([
+        warm(Array.from({ length: CHAR_COUNT }, (_, n) => `/characters/${n}.png`)),
+        warmBuildAssets(),
+      ]);
+      await self.skipWaiting();
+    })(),
   );
 });
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))),
-    ).then(() => self.clients.claim()),
+    caches
+      .keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim()),
   );
 });
 
@@ -23,16 +59,45 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // ağ önceliği, yoksa önbellek (oyun dosyaları için stabil)
-  event.respondWith(
-    fetch(req)
-      .then((res) => {
+  // Hash'li derleme çıktıları ve değişmeyen görseller: önce önbellek
+  const immutable =
+    url.pathname.startsWith("/assets/") ||
+    url.pathname.startsWith("/characters/") ||
+    /\.(?:png|webp|svg|woff2?)$/.test(url.pathname);
+
+  if (immutable) {
+    event.respondWith(
+      (async () => {
+        const hit = await caches.match(req);
+        if (hit) return hit;
+        const res = await fetch(req);
         if (res && res.status === 200 && res.type === "basic") {
           const clone = res.clone();
-          caches.open(CACHE).then((cache) => cache.put(req, clone));
+          event.waitUntil(caches.open(CACHE).then((cache) => cache.put(req, clone)));
         }
         return res;
-      })
-      .catch(() => caches.match(req).then((hit) => hit || caches.match("/index.html"))),
+      })(),
+    );
+    return;
+  }
+
+  // Kabuk (HTML/manifest): ağ önceliği ama HTTP önbelleğini atlayarak
+  // — güncellemeden sonra eski index.html dönmesin.
+  event.respondWith(
+    (async () => {
+      try {
+        const res = await fetch(req, { cache: "no-cache" });
+        if (res && res.status === 200 && res.type === "basic") {
+          const clone = res.clone();
+          event.waitUntil(caches.open(CACHE).then((cache) => cache.put(req, clone)));
+        }
+        return res;
+      } catch {
+        const hit = await caches.match(req);
+        if (hit) return hit;
+        if (req.mode === "navigate") return caches.match("/index.html");
+        return Response.error();
+      }
+    })(),
   );
 });

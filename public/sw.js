@@ -5,12 +5,22 @@ const CHAR_COUNT = 121; // 0..120
 
 /* Karakter PNG'leri değişince CACHE sürümünü artırın. */
 
+function cacheable(res) {
+  // Yönlendirme sonucu (ör. Access giriş sayfası) önbelleğe girmesin
+  return (
+    !!res &&
+    res.status === 200 &&
+    res.type === "basic" &&
+    new URL(res.url).origin === self.location.origin
+  );
+}
+
 async function warm(urls) {
   const cache = await caches.open(CACHE);
   await Promise.all(
     urls.map((url) =>
       fetch(url)
-        .then((res) => (res.ok ? cache.put(url, res) : undefined))
+        .then((res) => (cacheable(res) ? cache.put(url, res) : undefined))
         .catch(() => undefined),
     ),
   );
@@ -71,7 +81,7 @@ self.addEventListener("fetch", (event) => {
         const hit = await caches.match(req);
         if (hit) return hit;
         const res = await fetch(req);
-        if (res && res.status === 200 && res.type === "basic") {
+        if (cacheable(res)) {
           const clone = res.clone();
           event.waitUntil(caches.open(CACHE).then((cache) => cache.put(req, clone)));
         }
@@ -87,7 +97,7 @@ self.addEventListener("fetch", (event) => {
     (async () => {
       try {
         const res = await fetch(req, { cache: "no-cache" });
-        if (res && res.status === 200 && res.type === "basic") {
+        if (cacheable(res)) {
           const clone = res.clone();
           event.waitUntil(caches.open(CACHE).then((cache) => cache.put(req, clone)));
         }
